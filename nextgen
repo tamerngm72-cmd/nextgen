@@ -1,0 +1,3232 @@
+#!/bin/bash
+# ============================================================
+# NexTGen - Xray Core Auto Installer
+# Version: 2.0
+# Author: NexTGen Team
+# Description: All-in-one installation script for SSH, OVPN,
+#              VMESS, VLESS, Squid Proxy, and SlowDNS
+# ============================================================
+
+# ===================== Configuration =====================
+export DEBIAN_FRONTEND=noninteractive
+MYIP=$(curl -sS ipv4.icanhazip.com)
+MYIP2="s/xxxxxxxxx/$MYIP/g"
+NAMENEXTT="NexTGen"
+GITHUB_USER="nexgen"
+GITHUB_REPO="xray-config"
+REPO_URL="https://raw.githubusercontent.com/$GITHUB_USER/$GITHUB_REPO/main"
+NS_DOMAIN="slowdns.nexgen.my.id"  # Ganti dengan domain NS Anda
+# ==========================================================
+
+# ===================== Color Variables ===================
+clear
+echo -e "\e[32m====================================================\e[0m"
+echo -e "\e[32m#                                                   \e[0m"
+echo -e "\e[32m#          88     888888 88  88 888888 88  88      \e[0m"
+echo -e "\e[32m#          88     88  88 88  88 88     88 88       \e[0m"
+echo -e "\e[32m#          88     888888 888888 88888   888        \e[0m"
+echo -e "\e[32m#          88     88  88 88  88 88      888        \e[0m"
+echo -e "\e[32m#          888888 88  88 88  88 888888  88  88     \e[0m"
+echo -e "\e[32m#                                                   \e[0m"
+echo -e "\e[32m====================================================\e[0m"
+echo -e "\e[32m#         Xray Core Auto Installer v2.0            \e[0m"
+echo -e "\e[32m====================================================\e[0m"
+
+# ===================== Root Check ========================
+if [ "${EUID}" -ne 0 ]; then
+    echo -e "\e[31m⚠️  You need to run this script as root!\e[0m"
+    exit 1
+fi
+
+if [ "$(systemd-detect-virt)" == "openvz" ]; then
+    echo -e "\e[31m⚠️  OpenVZ is not supported!\e[0m"
+    exit 1
+fi
+
+# ===================== Local Variables ===================
+export LANG='en_US.UTF-8'
+export LANGUAGE='en_US.UTF-8'
+
+# ===================== Setup Directories =================
+mkdir -p /etc/xray
+mkdir -p /var/lib/NexTGen/
+mkdir -p /var/log/xray
+mkdir -p /usr/local/etc/xray
+mkdir -p /usr/local/src/xray
+mkdir -p /etc/nexgen
+mkdir -p /etc/nexgen/ssh
+mkdir -p /etc/nexgen/v2ray
+mkdir -p /etc/nexgen/slowdns
+mkdir -p /etc/nexgen/ovpn
+mkdir -p /etc/nexgen/squid
+chmod 775 /var/log/xray
+
+# ===================== IP Address ========================
+IP=$(curl -sS ifconfig.me 2>/dev/null || echo "$MYIP")
+IP=$(echo "$IP" | tr -d '\r')
+
+# ===================== Domain Setup ======================
+clear
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m                DOMAIN CONFIGURATION                 \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[37m"
+read -rp "🔗 Enter your domain (or press Enter to use IP: $IP): " DOMAIN
+if [ -z "$DOMAIN" ]; then
+    DOMAIN="$IP"
+    echo -e "\e[33m📌 Using IP address as domain: $DOMAIN\e[0m"
+else
+    echo "$DOMAIN" > /etc/nexgen/domain
+    echo -e "\e[32m✅ Domain set to: $DOMAIN\e[0m"
+fi
+
+# ===================== Update System =====================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m           SYSTEM UPDATE & UPGRADE                  \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+apt-get update -y
+apt-get upgrade -y
+apt-get dist-upgrade -y
+apt-get autoremove -y
+apt-get clean
+
+# ===================== Install Dependencies ==============
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m          INSTALLING DEPENDENCIES                   \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+apt-get install -y \
+    curl \
+    wget \
+    net-tools \
+    socat \
+    cron \
+    htop \
+    screen \
+    vnstat \
+    git \
+    unzip \
+    zip \
+    p7zip-full \
+    p7zip-rar \
+    gcc \
+    make \
+    cmake \
+    build-essential \
+    bc \
+    nginx \
+    jq \
+    uuid-runtime \
+    python3 \
+    python3-pip \
+    iptables \
+    iptables-persistent \
+    netfilter-persistent \
+    openssl \
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    software-properties-common \
+    apt-transport-https \
+    dirmngr \
+    libssl-dev \
+    libpcre3 \
+    libpcre3-dev \
+    zlib1g-dev \
+    libxml2-dev \
+    libxslt1-dev \
+    libgd-dev \
+    libgeoip-dev \
+    letsencrypt \
+    msmtp \
+    msmtp-mta \
+    mailutils \
+    bzip2 \
+    gzip \
+    tar \
+    wget \
+    curl \
+    sed \
+    grep \
+    awk \
+    lsof \
+    fail2ban \
+    neofetch \
+    figlet \
+    lolcat \
+    dos2unix \
+    nload \
+    vnstat \
+    iftop \
+    tmux \
+    rclone \
+    mlocate \
+    speedtest-cli
+
+# ===================== Install BBR Plus ==================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               ENABLING BBR PLUS                    \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+cat >> /etc/sysctl.conf << END
+# BBR Plus Configuration
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+net.ipv4.tcp_ecn=1
+net.ipv4.tcp_ecn_fallback=1
+net.ipv4.tcp_fastopen=3
+net.ipv4.tcp_keepalive_time=600
+net.ipv4.tcp_keepalive_intvl=60
+net.ipv4.tcp_keepalive_probes=10
+net.ipv4.tcp_sack=1
+net.ipv4.tcp_fack=1
+net.ipv4.ip_forward=1
+net.ipv4.conf.all.forwarding=1
+net.ipv6.conf.all.forwarding=1
+net.ipv6.conf.all.disable_ipv6=0
+net.ipv6.conf.default.disable_ipv6=0
+net.ipv6.conf.lo.disable_ipv6=0
+END
+sysctl -p
+
+# ===================== SSH Hardening & Setup =============
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m              CONFIGURING SSH                       \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Backup SSH config
+cp /etc/ssh/sshd_config /etc/ssh/sshd_config.backup
+
+# Configure SSH
+cat > /etc/ssh/sshd_config << END
+# NexTGen SSH Configuration
+Port 22
+Port 225
+ListenAddress 0.0.0.0
+Protocol 2
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_dsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+SyslogFacility AUTH
+LogLevel INFO
+PermitRootLogin yes
+StrictModes yes
+MaxAuthTries 3
+MaxSessions 100
+PubkeyAuthentication yes
+PasswordAuthentication yes
+PermitEmptyPasswords no
+ChallengeResponseAuthentication no
+UsePAM yes
+X11Forwarding yes
+PrintMotd no
+AcceptEnv LANG LC_*
+Subsystem sftp /usr/lib/openssh/sftp-server
+Banner /etc/nexgen/ssh/banner.net
+AllowTcpForwarding yes
+GatewayPorts yes
+AllowAgentForwarding yes
+ClientAliveInterval 60
+ClientAliveCountMax 3
+MaxStartups 100
+PermitTunnel yes
+END
+
+# Create SSH Banner
+cat > /etc/nexgen/ssh/banner.net << "END"
+=============================================
+        NexTGen - Premium VPN Server
+=============================================
+        • SSH & SSL/TLS Protected
+        • DDoS Protection Active
+        • 24/7 Server Monitoring
+=============================================
+END
+
+# Setup SSH SSL
+cat > /etc/systemd/system/ssh-ssl.service << END
+[Unit]
+Description=SSH SSL Socket
+After=network.target
+
+[Socket]
+ListenStream=443
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+END
+
+cat > /etc/systemd/system/ssh-ssl@.service << END
+[Unit]
+Description=SSH SSL Connection
+After=network.target
+
+[Service]
+ExecStart=-/usr/sbin/sshd -i -e
+StandardInput=socket
+StandardError=journal
+User=nobody
+Group=nogroup
+END
+
+systemctl daemon-reload
+systemctl enable ssh-ssl.socket
+systemctl start ssh-ssl.socket
+
+# Restart SSH
+systemctl restart sshd
+
+# ===================== Install SlowDNS ===================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               INSTALLING SLOWDNS                   \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Install SlowDNS Server
+wget -O /usr/local/bin/name-server "https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/main/slowdns/name-server"
+chmod +x /usr/local/bin/name-server
+
+# Create SlowDNS service for SSH
+cat > /etc/systemd/system/slowdns-ssh.service << END
+[Unit]
+Description=SlowDNS SSH Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/name-server -udp :5300 :53 -domain ${NS_DOMAIN} -nameserver ${IP}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+END
+
+# Create SlowDNS service for V2Ray
+cat > /etc/systemd/system/slowdns-v2ray.service << END
+[Unit]
+Description=SlowDNS V2Ray Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/name-server -udp :5400 :53 -domain dns.${NS_DOMAIN} -nameserver ${IP}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+END
+
+systemctl daemon-reload
+systemctl enable slowdns-ssh slowdns-v2ray
+systemctl start slowdns-ssh slowdns-v2ray
+
+# Generate SlowDNS Key
+echo -e "\e[32m✅ SlowDNS installed successfully\e[0m"
+echo "$(date)" > /etc/nexgen/slowdns/install.log
+
+# ===================== Install Stunnel ===================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               INSTALLING STUNNEL                   \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+apt-get install stunnel4 -y
+
+# Generate SSL Certificate
+openssl genrsa -out /etc/ssl/private/stunnel.key 2048
+openssl req -new -x509 -key /etc/ssl/private/stunnel.key -out /etc/ssl/certs/stunnel.crt -days 3650 -subj "/C=ID/ST=Jakarta/L=Jakarta/O=NexTGen/OU=NexTGen/CN=${DOMAIN}"
+
+# Stunnel Configuration
+cat > /etc/stunnel/stunnel.conf << END
+cert = /etc/ssl/certs/stunnel.crt
+key = /etc/ssl/private/stunnel.key
+sslVersion = TLSv1.2,TLSv1.3
+pid = /var/run/stunnel.pid
+socket = l:TCP_NODELAY=1
+socket = r:TCP_NODELAY=1
+client = no
+foreground = no
+
+[ssh]
+accept = 445
+connect = 127.0.0.1:225
+
+[dropbear]
+accept = 990
+connect = 127.0.0.1:110
+
+[openvpn]
+accept = 992
+connect = 127.0.0.1:1194
+
+[squid]
+accept = 8888
+connect = 127.0.0.1:8080
+END
+
+# Configure stunnel4
+sed -i 's/ENABLED=0/ENABLED=1/g' /etc/default/stunnel4
+systemctl enable stunnel4
+systemctl restart stunnel4
+
+# ===================== Install Dropbear ==================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               INSTALLING DROPBEAR                  \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+apt-get install dropbear -y
+
+# Dropbear Configuration
+cat > /etc/default/dropbear << END
+# Dropbear Configuration
+NO_START=0
+DROPBEAR_PORT=110
+DROPBEAR_EXTRA_ARGS="-p 109 -p 143 -b /etc/nexgen/ssh/banner.net"
+DROPBEAR_BANNER="/etc/nexgen/ssh/banner.net"
+DROPBEAR_RECEIVE_WINDOW=65536
+END
+
+# Restart Dropbear
+systemctl restart dropbear
+
+# ===================== Install Squid Proxy ===============
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m              INSTALLING SQUID PROXY                \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+apt-get install squid -y
+
+# Backup default config
+mv /etc/squid/squid.conf /etc/squid/squid.conf.bak
+
+# Create new Squid configuration
+cat > /etc/squid/squid.conf << END
+# NexTGen Squid Proxy Configuration
+acl localhost src 127.0.0.1/32 ::1
+acl to_localhost dst 127.0.0.0/8 0.0.0.0/32 ::1
+acl localnet src 10.0.0.0/8
+acl localnet src 172.16.0.0/12
+acl localnet src 192.168.0.0/16
+acl localnet src fc00::/7
+acl localnet src fe80::/10
+acl SSL_ports port 443
+acl SSL_ports port 445
+acl SSL_ports port 990
+acl SSL_ports port 992
+acl SSL_ports port 993
+acl SSL_ports port 995
+acl SSL_ports port 8888
+acl Safe_ports port 80
+acl Safe_ports port 21
+acl Safe_ports port 443
+acl Safe_ports port 445
+acl Safe_ports port 990
+acl Safe_ports port 992
+acl Safe_ports port 993
+acl Safe_ports port 995
+acl Safe_ports port 70
+acl Safe_ports port 210
+acl Safe_ports port 1025-65535
+acl Safe_ports port 280
+acl Safe_ports port 488
+acl Safe_ports port 591
+acl Safe_ports port 777
+acl CONNECT method CONNECT
+
+# Allowed IP ranges
+acl all src 0.0.0.0/0
+http_access allow localhost
+http_access allow localnet
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access allow all
+
+# Squid ports
+http_port 8080
+http_port 3128
+http_port 8000
+http_port 8081
+
+# Performance settings
+cache_mem 256 MB
+maximum_object_size_in_memory 512 KB
+memory_replacement_policy heap LFUDA
+cache_replacement_policy heap LFUDA
+cache_dir ufs /var/spool/squid 5000 16 256
+maximum_object_size 128 MB
+minimum_object_size 0 KB
+cache_swap_low 90
+cache_swap_high 95
+
+# Logging
+access_log /var/log/squid/access.log
+cache_log /var/log/squid/cache.log
+cache_store_log /var/log/squid/store.log
+logformat combined %>a %ui %un [%tl] "%rm %ru HTTP/%rv" %Hs %<st "%{Referer}>h" "%{User-Agent}>h" %Ss:%Sh
+access_log /var/log/squid/access.log combined
+
+# DNS configuration
+dns_nameservers 8.8.8.8 8.8.4.4 1.1.1.1
+hosts_file /etc/hosts
+
+# Via header
+via off
+forwarded_for off
+follow_x_forwarded_for deny all
+request_header_access X-Forwarded-For deny all
+request_header_access Via deny all
+request_header_access Cache-Control deny all
+
+# Performance options
+quick_abort_min 0 KB
+quick_abort_max 0 KB
+quick_abort_pct 100
+half_closed_clients off
+server_persistent_connections on
+client_persistent_connections on
+pipeline_prefetch on
+httpd_suppress_version_string on
+visible_hostname localhost
+
+# Error pages
+error_directory /usr/share/squid/errors/en
+END
+
+# Create swap directories
+squid -z
+systemctl restart squid
+systemctl enable squid
+
+# ===================== Install OpenVPN ===================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m              INSTALLING OPENVPN                    \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Install OpenVPN
+apt-get install openvpn easy-rsa openssl -y
+
+# Setup EasyRSA
+mkdir -p /etc/openvpn/server/easy-rsa/
+cd /etc/openvpn/server/easy-rsa/
+wget -q https://github.com/OpenVPN/easy-rsa/releases/download/v3.1.2/EasyRSA-3.1.2.tgz
+tar xzf EasyRSA-3.1.2.tgz
+mv EasyRSA-3.1.2/* .
+rm -rf EasyRSA-3.1.2 EasyRSA-3.1.2.tgz
+rm -f /etc/openvpn/server/easy-rsa/openssl-easyrsa.cnf
+
+# Initialize PKI
+./easyrsa init-pki
+echo -e "rsa\n" | ./easyrsa build-ca nopass
+
+# Generate server certificate
+./easyrsa gen-req server nopass
+./easyrsa sign-req server server
+
+# Generate DH parameters
+./easyrsa gen-dh
+
+# Generate TLS key
+openvpn --genkey --secret /etc/openvpn/server/ta.key
+
+# Copy certificates
+cp pki/ca.crt /etc/openvpn/server/
+cp pki/issued/server.crt /etc/openvpn/server/
+cp pki/private/server.key /etc/openvpn/server/
+cp pki/dh.pem /etc/openvpn/server/
+
+# Server Configuration
+cat > /etc/openvpn/server/server.conf << END
+port 1194
+proto tcp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+tls-auth ta.key 0
+key-direction 0
+auth SHA256
+cipher AES-256-CBC
+data-ciphers AES-256-CBC
+topology subnet
+server 10.200.0.0 255.255.255.0
+ifconfig-pool-persist ipp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 8.8.8.8"
+push "dhcp-option DNS 8.8.4.4"
+keepalive 10 120
+user nobody
+group nogroup
+persist-key
+persist-tun
+status openvpn-status.log
+log /var/log/openvpn.log
+verb 3
+explicit-exit-notify 0
+management localhost 7505
+duplicate-cn
+client-to-client
+END
+
+# Create client directory
+mkdir -p /etc/openvpn/client
+
+# Create client configuration template
+cat > /etc/openvpn/client/template.ovpn << END
+client
+dev tun
+proto tcp
+remote $IP 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+auth SHA256
+cipher AES-256-CBC
+verb 3
+auth-user-pass
+<ca>
+$(cat /etc/openvpn/server/ca.crt)
+</ca>
+<tls-auth>
+$(cat /etc/openvpn/server/ta.key)
+</tls-auth>
+END
+
+# Start OpenVPN
+systemctl enable openvpn-server@server
+systemctl start openvpn-server@server
+
+# ===================== Install Xray-core =================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               INSTALLING XRAY-CORE                 \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Download and install Xray-core
+bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+
+# Generate UUIDs
+UUID=$(cat /proc/sys/kernel/random/uuid)
+UUID1=$(cat /proc/sys/kernel/random/uuid)
+UUID2=$(cat /proc/sys/kernel/random/uuid)
+UUID3=$(cat /proc/sys/kernel/random/uuid)
+
+# Generate Xray keys
+XRAY_KEYS=$(xray x25519)
+PRIVATE_KEY=$(echo "$XRAY_KEYS" | grep "Private" | awk '{print $3}')
+PUBLIC_KEY=$(echo "$XRAY_KEYS" | grep "Public" | awk '{print $3}')
+
+# Short ID for REALITY
+SHORTID=$(openssl rand -hex 8)
+
+# Create Xray configuration
+cat > /usr/local/etc/xray/config.json << END
+{
+  "log": {
+    "loglevel": "warning",
+    "access": "/var/log/xray/access.log",
+    "error": "/var/log/xray/error.log"
+  },
+  "inbounds": [
+    {
+      "port": 443,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "${UUID}",
+            "flow": "xtls-rprx-vision",
+            "email": "vless-xtls@nexgen"
+          }
+        ],
+        "decryption": "none",
+        "fallbacks": [
+          {
+            "dest": 80
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "xtls",
+        "xtlsSettings": {
+          "alpn": ["http/1.1"],
+          "certificates": [
+            {
+              "certificateFile": "/etc/ssl/certs/stunnel.crt",
+              "keyFile": "/etc/ssl/private/stunnel.key"
+            }
+          ]
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"]
+      }
+    },
+    {
+      "port": 80,
+      "protocol": "vmess",
+      "settings": {
+        "clients": [
+          {
+            "id": "${UUID1}",
+            "email": "vmess@nexgen"
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": {
+          "path": "/vmess",
+          "headers": {
+            "Host": ""
+          }
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"]
+      }
+    },
+    {
+      "port": 8080,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "${UUID2}",
+            "email": "vless-ws@nexgen"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "none",
+        "wsSettings": {
+          "path": "/vless",
+          "headers": {
+            "Host": ""
+          }
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"]
+      }
+    },
+    {
+      "port": 8443,
+      "protocol": "vmess",
+      "settings": {
+        "clients": [
+          {
+            "id": "${UUID3}",
+            "email": "vmess-ws-tls@nexgen"
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "tls",
+        "tlsSettings": {
+          "certificates": [
+            {
+              "certificateFile": "/etc/ssl/certs/stunnel.crt",
+              "keyFile": "/etc/ssl/private/stunnel.key"
+            }
+          ]
+        },
+        "wsSettings": {
+          "path": "/vmess",
+          "headers": {
+            "Host": ""
+          }
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"]
+      }
+    },
+    {
+      "port": 8880,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "${UUID}",
+            "email": "vless-ws-reality@nexgen"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "reality",
+        "realitySettings": {
+          "dest": "www.microsoft.com:443",
+          "serverNames": ["www.microsoft.com", "www.bing.com"],
+          "privateKey": "${PRIVATE_KEY}",
+          "shortIds": ["${SHORTID}"],
+          "settings": {
+            "publicKey": "${PUBLIC_KEY}",
+            "fingerprint": "chrome",
+            "serverName": ""
+          }
+        },
+        "wsSettings": {
+          "path": "/vless-reality",
+          "headers": {
+            "Host": "www.microsoft.com"
+          }
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls"]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "block"
+    },
+    {
+      "protocol": "socks",
+      "tag": "socks-out",
+      "settings": {
+        "servers": [
+          {
+            "address": "127.0.0.1",
+            "port": 1080
+          }
+        ]
+      }
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "type": "field",
+        "ip": ["geoip:private"],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "protocol": ["bittorrent"],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "domain": ["geosite:google", "geosite:youtube", "geosite:netflix"],
+        "outboundTag": "direct"
+      }
+    ]
+  },
+  "policy": {
+    "levels": {
+      "0": {
+        "handshake": 4,
+        "connIdle": 300,
+        "uplinkOnly": 2,
+        "downlinkOnly": 5,
+        "statsUserUplink": true,
+        "statsUserDownlink": true,
+        "bufferSize": 1024
+      }
+    },
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true,
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    }
+  },
+  "stats": {},
+  "api": {
+    "tag": "api",
+    "services": ["StatsService", "LoggerService"]
+  }
+}
+END
+
+# Save UUIDs to file
+cat > /etc/nexgen/v2ray/uuids.txt << END
+VLESS XTLS: ${UUID}
+VMESS WS: ${UUID1}
+VLESS WS: ${UUID2}
+VMESS WS TLS: ${UUID3}
+REALITY Private Key: ${PRIVATE_KEY}
+REALITY Public Key: ${PUBLIC_KEY}
+REALITY Short ID: ${SHORTID}
+END
+
+# Start Xray
+systemctl enable xray
+systemctl restart xray
+
+# ===================== Install Web Panel =================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m            INSTALLING NEXTGEN WEB PANEL            \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Install Python dependencies
+pip3 install flask flask_login flask_sqlalchemy flask_wtf \
+            wtforms email_validator paramiko python-telegram-bot \
+            requests psutil speedtest-cli qrcode[pil] pyotp
+
+# Create web panel directory
+mkdir -p /var/www/nexgen
+mkdir -p /var/www/nexgen/templates
+mkdir -p /var/www/nexgen/static/css
+mkdir -p /var/www/nexgen/static/js
+mkdir -p /var/www/nexgen/static/img
+mkdir -p /var/www/nexgen/static/fonts
+mkdir -p /var/www/nexgen/static/webfonts
+
+# Create main application file
+cat > /var/www/nexgen/app.py << 'END'
+#!/usr/bin/env python3
+# ============================================================
+# NexTGen Web Panel - Main Application
+# Version: 2.0
+# ============================================================
+
+import os
+import sys
+import json
+import time
+import uuid
+import hashlib
+import subprocess
+import re
+import secrets
+from datetime import datetime, timedelta
+from functools import wraps
+
+from flask import (
+    Flask, render_template, request, redirect, url_for,
+    flash, jsonify, session, send_file, make_response
+)
+from flask_login import (
+    LoginManager, UserMixin, login_user, logout_user,
+    login_required, current_user
+)
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
+import psutil
+import qrcode
+from io import BytesIO
+import base64
+
+# Initialize Flask app
+app = Flask(__name__)
+app.config['SECRET_KEY'] = secrets.token_hex(32)
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///nexgen.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SESSION_TYPE'] = 'filesystem'
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
+
+# Initialize extensions
+db = SQLAlchemy(app)
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'login'
+login_manager.login_message = 'Please login to access this page.'
+
+# ===================== Database Models ===================
+class User(UserMixin, db.Model):
+    __tablename__ = 'users'
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(200), nullable=False)
+    email = db.Column(db.String(120), unique=True)
+    role = db.Column(db.String(20), default='admin')
+    created_at = db.Column(db.DateTime, default=datetime.now)
+    last_login = db.Column(db.DateTime)
+    is_active = db.Column(db.Boolean, default=True)
+    twofa_secret = db.Column(db.String(32))
+    twofa_enabled = db.Column(db.Boolean, default=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+class SSHAccount(db.Model):
+    __tablename__ = 'ssh_accounts'
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(50), unique=True, nullable=False)
+    password = db.Column(db.String(100), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+    expires_at = db.Column(db.DateTime)
+    max_login = db.Column(db.Integer, default=1)
+    is_active = db.Column(db.Boolean, default=True)
+    data_limit = db.Column(db.BigInteger, default=0)  # in bytes
+    data_used = db.Column(db.BigInteger, default=0)
+
+class V2RayAccount(db.Model):
+    __tablename__ = 'v2ray_accounts'
+    id = db.Column(db.Integer, primary_key=True)
+    uuid = db.Column(db.String(36), unique=True, nullable=False)
+    email = db.Column(db.String(100), unique=True, nullable=False)
+    protocol = db.Column(db.String(20), nullable=False)  # vmess, vless, trojan
+    created_at = db.Column(db.DateTime, default=datetime.now)
+    expires_at = db.Column(db.DateTime)
+    is_active = db.Column(db.Boolean, default=True)
+    data_limit = db.Column(db.BigInteger, default=0)
+    data_used = db.Column(db.BigInteger, default=0)
+    config_path = db.Column(db.String(200))
+
+class ServerStats(db.Model):
+    __tablename__ = 'server_stats'
+    id = db.Column(db.Integer, primary_key=True)
+    timestamp = db.Column(db.DateTime, default=datetime.now)
+    cpu_usage = db.Column(db.Float)
+    ram_usage = db.Column(db.Float)
+    disk_usage = db.Column(db.Float)
+    network_in = db.Column(db.BigInteger)
+    network_out = db.Column(db.BigInteger)
+    active_connections = db.Column(db.Integer)
+
+# ===================== User Loader =======================
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
+
+# ===================== Decorators ========================
+def admin_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not current_user.is_authenticated or current_user.role != 'admin':
+            flash('Access denied. Admin privileges required.', 'danger')
+            return redirect(url_for('dashboard'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+# ===================== Routes ============================
+@app.route('/')
+def index():
+    if current_user.is_authenticated:
+        return redirect(url_for('dashboard'))
+    return redirect(url_for('login'))
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        remember = True if request.form.get('remember') else False
+
+        user = User.query.filter_by(username=username).first()
+
+        if not user or not user.check_password(password):
+            flash('Invalid username or password', 'danger')
+            return redirect(url_for('login'))
+
+        if not user.is_active:
+            flash('Account is disabled', 'danger')
+            return redirect(url_for('login'))
+
+        login_user(user, remember=remember)
+        user.last_login = datetime.now()
+        db.session.commit()
+
+        flash('Logged in successfully', 'success')
+        return redirect(url_for('dashboard'))
+
+    return render_template('login.html')
+
+@app.route('/logout')
+@login_required
+def logout():
+    logout_user()
+    flash('Logged out successfully', 'success')
+    return redirect(url_for('login'))
+
+@app.route('/dashboard')
+@login_required
+def dashboard():
+    # Get server stats
+    cpu_percent = psutil.cpu_percent(interval=1)
+    ram = psutil.virtual_memory()
+    disk = psutil.disk_usage('/')
+    net = psutil.net_io_counters()
+
+    # Get account counts
+    ssh_count = SSHAccount.query.count()
+    v2ray_count = V2RayAccount.query.count()
+    active_ssh = SSHAccount.query.filter_by(is_active=True).count()
+    active_v2ray = V2RayAccount.query.filter_by(is_active=True).count()
+
+    return render_template('dashboard.html',
+                         cpu=cpu_percent,
+                         ram_percent=ram.percent,
+                         ram_used=ram.used / (1024**3),
+                         ram_total=ram.total / (1024**3),
+                         disk_percent=disk.percent,
+                         disk_used=disk.used / (1024**3),
+                         disk_total=disk.total / (1024**3),
+                         net_sent=net.bytes_sent / (1024**2),
+                         net_recv=net.bytes_recv / (1024**2),
+                         ssh_count=ssh_count,
+                         v2ray_count=v2ray_count,
+                         active_ssh=active_ssh,
+                         active_v2ray=active_v2ray)
+
+@app.route('/ssh-accounts')
+@login_required
+def ssh_accounts():
+    accounts = SSHAccount.query.all()
+    return render_template('ssh_accounts.html', accounts=accounts)
+
+@app.route('/ssh-accounts/create', methods=['POST'])
+@login_required
+@admin_required
+def create_ssh():
+    username = request.form.get('username')
+    password = request.form.get('password')
+    max_login = request.form.get('max_login', 1)
+    data_limit = request.form.get('data_limit', 0)
+    expiry_days = request.form.get('expiry_days', 30)
+
+    # Create Linux user
+    try:
+        subprocess.run(['useradd', '-m', '-s', '/bin/false', username], check=True)
+        subprocess.run(['chpasswd'], input=f'{username}:{password}', text=True, check=True)
+
+        # Set expiry
+        if expiry_days:
+            expiry_date = datetime.now() + timedelta(days=int(expiry_days))
+            expiry_str = expiry_date.strftime('%Y-%m-%d')
+            subprocess.run(['usermod', '-e', expiry_str, username], check=True)
+
+        # Create account in database
+        account = SSHAccount(
+            username=username,
+            password=password,
+            max_login=int(max_login),
+            data_limit=int(data_limit) * 1024**3,
+            expires_at=expiry_date if expiry_days else None
+        )
+        db.session.add(account)
+        db.session.commit()
+
+        flash(f'SSH account {username} created successfully', 'success')
+    except subprocess.CalledProcessError as e:
+        flash(f'Failed to create account: {str(e)}', 'danger')
+
+    return redirect(url_for('ssh_accounts'))
+
+@app.route('/ssh-accounts/delete/<int:id>')
+@login_required
+@admin_required
+def delete_ssh(id):
+    account = SSHAccount.query.get_or_404(id)
+    try:
+        subprocess.run(['userdel', '-r', account.username], check=True)
+        db.session.delete(account)
+        db.session.commit()
+        flash(f'Account {account.username} deleted', 'success')
+    except:
+        flash('Failed to delete account', 'danger')
+    return redirect(url_for('ssh_accounts'))
+
+@app.route('/v2ray-accounts')
+@login_required
+def v2ray_accounts():
+    accounts = V2RayAccount.query.all()
+    return render_template('v2ray_accounts.html', accounts=accounts)
+
+@app.route('/v2ray-accounts/create', methods=['POST'])
+@login_required
+@admin_required
+def create_v2ray():
+    email = request.form.get('email')
+    protocol = request.form.get('protocol')
+    data_limit = request.form.get('data_limit', 0)
+    expiry_days = request.form.get('expiry_days', 30)
+
+    # Generate UUID
+    new_uuid = str(uuid.uuid4())
+
+    # Read Xray config
+    with open('/usr/local/etc/xray/config.json', 'r') as f:
+        config = json.load(f)
+
+    # Add client to appropriate inbound
+    for inbound in config['inbounds']:
+        if inbound['protocol'] == protocol:
+            if protocol == 'vless':
+                client = {
+                    "id": new_uuid,
+                    "flow": "xtls-rprx-vision",
+                    "email": email
+                }
+            elif protocol == 'vmess':
+                client = {
+                    "id": new_uuid,
+                    "email": email
+                }
+            inbound['settings']['clients'].append(client)
+            break
+
+    # Write config back
+    with open('/usr/local/etc/xray/config.json', 'w') as f:
+        json.dump(config, f, indent=2)
+
+    # Restart Xray
+    subprocess.run(['systemctl', 'restart', 'xray'])
+
+    # Create account in database
+    account = V2RayAccount(
+        uuid=new_uuid,
+        email=email,
+        protocol=protocol,
+        data_limit=int(data_limit) * 1024**3,
+        expires_at=datetime.now() + timedelta(days=int(expiry_days)) if expiry_days else None
+    )
+    db.session.add(account)
+    db.session.commit()
+
+    flash(f'V2Ray account created with UUID: {new_uuid}', 'success')
+    return redirect(url_for('v2ray_accounts'))
+
+@app.route('/v2ray-accounts/delete/<int:id>')
+@login_required
+@admin_required
+def delete_v2ray(id):
+    account = V2RayAccount.query.get_or_404(id)
+
+    # Remove from Xray config
+    try:
+        with open('/usr/local/etc/xray/config.json', 'r') as f:
+            config = json.load(f)
+
+        for inbound in config['inbounds']:
+            if inbound['protocol'] == account.protocol:
+                inbound['settings']['clients'] = [
+                    client for client in inbound['settings']['clients']
+                    if client.get('email') != account.email
+                ]
+
+        with open('/usr/local/etc/xray/config.json', 'w') as f:
+            json.dump(config, f, indent=2)
+
+        subprocess.run(['systemctl', 'restart', 'xray'])
+        db.session.delete(account)
+        db.session.commit()
+        flash('Account deleted successfully', 'success')
+    except:
+        flash('Failed to delete account', 'danger')
+
+    return redirect(url_for('v2ray_accounts'))
+
+@app.route('/v2ray-accounts/config/<int:id>')
+@login_required
+def v2ray_config(id):
+    account = V2RayAccount.query.get_or_404(id)
+
+    # Generate config link
+    with open('/etc/nexgen/domain', 'r') as f:
+        domain = f.read().strip()
+
+    if account.protocol == 'vmess':
+        config = {
+            "v": "2",
+            "ps": account.email,
+            "add": domain,
+            "port": "443",
+            "id": account.uuid,
+            "aid": "0",
+            "net": "ws",
+            "type": "none",
+            "host": domain,
+            "path": "/vmess",
+            "tls": "tls"
+        }
+        import base64
+        config_str = base64.b64encode(json.dumps(config).encode()).decode()
+        config_link = f"vmess://{config_str}"
+    elif account.protocol == 'vless':
+        config_link = f"vless://{account.uuid}@{domain}:443?path=%2Fvless&security=tls&encryption=none&type=ws&host={domain}#{account.email}"
+    else:
+        config_link = "Unsupported protocol"
+
+    return jsonify({'config': config_link})
+
+@app.route('/server-stats')
+@login_required
+def server_stats():
+    cpu_history = []
+    ram_history = []
+    timestamps = []
+
+    stats = ServerStats.query.order_by(ServerStats.timestamp.desc()).limit(60).all()
+    for stat in reversed(stats):
+        timestamps.append(stat.timestamp.strftime('%H:%M'))
+        cpu_history.append(stat.cpu_usage)
+        ram_history.append(stat.ram_usage)
+
+    return jsonify({
+        'timestamps': timestamps,
+        'cpu': cpu_history,
+        'ram': ram_history
+    })
+
+@app.route('/api/connections')
+@login_required
+def active_connections():
+    # Get SSH connections
+    ssh_connections = 0
+    try:
+        result = subprocess.run(['netstat', '-tnpa'], capture_output=True, text=True)
+        ssh_connections = len([line for line in result.stdout.split('\n')
+                              if ':22' in line and 'ESTABLISHED' in line])
+    except:
+        pass
+
+    # Get Xray connections
+    xray_connections = 0
+    try:
+        result = subprocess.run(['ss', '-tn'], capture_output=True, text=True)
+        xray_connections = len([line for line in result.stdout.split('\n')
+                              if '443' in line and 'ESTAB' in line])
+    except:
+        pass
+
+    return jsonify({
+        'ssh': ssh_connections,
+        'xray': xray_connections,
+        'total': ssh_connections + xray_connections
+    })
+
+@app.route('/settings')
+@login_required
+@admin_required
+def settings():
+    return render_template('settings.html')
+
+@app.route('/settings/update', methods=['POST'])
+@login_required
+@admin_required
+def update_settings():
+    # Update SSH banner
+    banner = request.form.get('ssh_banner')
+    if banner:
+        with open('/etc/nexgen/ssh/banner.net', 'w') as f:
+            f.write(banner)
+        subprocess.run(['systemctl', 'restart', 'ssh'])
+
+    # Update domain
+    domain = request.form.get('domain')
+    if domain:
+        with open('/etc/nexgen/domain', 'w') as f:
+            f.write(domain)
+
+    flash('Settings updated successfully', 'success')
+    return redirect(url_for('settings'))
+
+# ===================== Initialize Database ===============
+def init_db():
+    db.create_all()
+
+    # Create admin user if not exists
+    if not User.query.filter_by(username='admin').first():
+        admin = User(
+            username='admin',
+            email='admin@nexgen.local',
+            role='admin'
+        )
+        admin.set_password('NexTGen2025')
+        db.session.add(admin)
+        db.session.commit()
+
+    # Start stats collection thread
+    import threading
+    def collect_stats():
+        while True:
+            try:
+                stat = ServerStats(
+                    cpu_usage=psutil.cpu_percent(),
+                    ram_usage=psutil.virtual_memory().percent,
+                    disk_usage=psutil.disk_usage('/').percent,
+                    network_in=psutil.net_io_counters().bytes_recv,
+                    network_out=psutil.net_io_counters().bytes_sent
+                )
+                db.session.add(stat)
+
+                # Keep only last 7 days of stats
+                cutoff = datetime.now() - timedelta(days=7)
+                ServerStats.query.filter(ServerStats.timestamp < cutoff).delete()
+
+                db.session.commit()
+            except:
+                pass
+            time.sleep(60)
+
+    thread = threading.Thread(target=collect_stats, daemon=True)
+    thread.start()
+
+# ===================== Main Entry Point ==================
+if __name__ == '__main__':
+    init_db()
+    app.run(host='0.0.0.0', port=5000, debug=False)
+END
+
+# Create login template
+cat > /var/www/nexgen/templates/login.html << 'END'
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexTGen - Login</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(145deg, #0b0f1a 0%, #1a1f2f 100%);
+            position: relative;
+            overflow: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 20% 50%, rgba(45, 108, 255, 0.1) 0%, transparent 50%);
+            pointer-events: none;
+        }
+
+        body::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 80% 80%, rgba(156, 39, 176, 0.1) 0%, transparent 50%);
+            pointer-events: none;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 420px;
+            padding: 20px;
+            position: relative;
+            z-index: 10;
+        }
+
+        .login-card {
+            background: rgba(18, 24, 40, 0.8);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 24px;
+            padding: 40px 30px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+        }
+
+        .logo {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .logo h1 {
+            font-size: 36px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+        }
+
+        .logo p {
+            color: #8f9bb3;
+            font-size: 14px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            color: #e0e5f0;
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 8px;
+            letter-spacing: 0.3px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 15px 18px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            color: #ffffff;
+            font-size: 15px;
+            transition: all 0.3s ease;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            background: rgba(102, 126, 234, 0.05);
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .form-group input::placeholder {
+            color: #4a5568;
+        }
+
+        .checkbox {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .checkbox input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: #667eea;
+        }
+
+        .checkbox label {
+            color: #a0aec0;
+            font-size: 14px;
+        }
+
+        .btn-login {
+            width: 100%;
+            padding: 16px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 16px;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-bottom: 20px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-login:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-login:active {
+            transform: translateY(0);
+        }
+
+        .alert {
+            padding: 15px 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .alert-success {
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            color: #10b981;
+        }
+
+        .alert-danger {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+
+        .alert-info {
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            color: #718096;
+            font-size: 13px;
+        }
+
+        .footer a {
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .footer a:hover {
+            text-decoration: underline;
+        }
+
+        .glow {
+            position: absolute;
+            width: 300px;
+            height: 300px;
+            background: radial-gradient(circle, rgba(102, 126, 234, 0.3) 0%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .glow-1 {
+            top: -100px;
+            left: -100px;
+            background: radial-gradient(circle, rgba(118, 75, 162, 0.3) 0%, transparent 70%);
+        }
+
+        .glow-2 {
+            bottom: -100px;
+            right: -100px;
+            background: radial-gradient(circle, rgba(102, 126, 234, 0.3) 0%, transparent 70%);
+        }
+    </style>
+</head>
+<body>
+    <div class="glow glow-1"></div>
+    <div class="glow glow-2"></div>
+
+    <div class="container">
+        <div class="login-card">
+            <div class="logo">
+                <h1>NexTGen</h1>
+                <p>Enterprise Server Management</p>
+            </div>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            <form method="POST" action="{{ url_for('login') }}">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" placeholder="Enter your username" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" placeholder="Enter your password" required>
+                </div>
+
+                <div class="checkbox">
+                    <input type="checkbox" id="remember" name="remember">
+                    <label for="remember">Remember me</label>
+                </div>
+
+                <button type="submit" class="btn-login">Sign In</button>
+            </form>
+
+            <div class="footer">
+                <p>&copy; 2025 NexTGen. All rights reserved.</p>
+                <p>Version 2.0</p>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
+END
+
+# Create dashboard template
+cat > /var/www/nexgen/templates/dashboard.html << 'END'
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexTGen - Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: #0b0f1a;
+            color: #ffffff;
+            min-height: 100vh;
+        }
+
+        .app-container {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* Sidebar Styles */
+        .sidebar {
+            width: 280px;
+            background: rgba(18, 24, 40, 0.95);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 30px 20px;
+            position: fixed;
+            height: 100vh;
+            overflow-y: auto;
+        }
+
+        .sidebar-header {
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .sidebar-header h2 {
+            font-size: 28px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 5px;
+        }
+
+        .sidebar-header p {
+            color: #8f9bb3;
+            font-size: 13px;
+        }
+
+        .nav-menu {
+            list-style: none;
+        }
+
+        .nav-item {
+            margin-bottom: 5px;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            padding: 12px 15px;
+            color: #a0aec0;
+            text-decoration: none;
+            border-radius: 12px;
+            transition: all 0.3s ease;
+            gap: 12px;
+        }
+
+        .nav-link:hover, .nav-link.active {
+            background: rgba(102, 126, 234, 0.1);
+            color: #667eea;
+        }
+
+        .nav-link i {
+            width: 24px;
+            font-style: normal;
+            font-weight: bold;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            margin-left: 280px;
+            padding: 30px;
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+        }
+
+        .page-title h1 {
+            font-size: 28px;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .page-title p {
+            color: #8f9bb3;
+            font-size: 14px;
+        }
+
+        .user-menu {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .user-info {
+            text-align: right;
+        }
+
+        .user-name {
+            font-weight: 600;
+            margin-bottom: 2px;
+        }
+
+        .user-role {
+            color: #8f9bb3;
+            font-size: 12px;
+        }
+
+        .avatar {
+            width: 45px;
+            height: 45px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        /* Stats Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: rgba(18, 24, 40, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 20px;
+            transition: transform 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .stat-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .stat-title {
+            color: #8f9bb3;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-value {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .stat-detail {
+            color: #8f9bb3;
+            font-size: 13px;
+        }
+
+        .stat-progress {
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+
+        .stat-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+
+        /* Charts Grid */
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .chart-card {
+            background: rgba(18, 24, 40, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 20px;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .chart-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .chart-container {
+            height: 300px;
+            position: relative;
+        }
+
+        /* Tables */
+        .table-card {
+            background: rgba(18, 24, 40, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .table-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .table-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border-radius: 10px;
+            border: none;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            display: inline-block;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+
+        .btn-outline:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            text-align: left;
+            padding: 15px 10px;
+            color: #8f9bb3;
+            font-weight: 500;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        td {
+            padding: 15px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            color: #e0e5f0;
+            font-size: 14px;
+        }
+
+        .badge {
+            padding: 4px 8px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .badge-success {
+            background: rgba(16, 185, 129, 0.1);
+            color: #10b981;
+            border: 1px solid rgba(16, 185, 129, 0.2);
+        }
+
+        .badge-danger {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.2);
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .sidebar {
+                width: 80px;
+                padding: 20px 10px;
+            }
+            .sidebar-header h2, .sidebar-header p, .nav-link span {
+                display: none;
+            }
+            .main-content {
+                margin-left: 80px;
+            }
+            .nav-link {
+                justify-content: center;
+            }
+            .nav-link i {
+                margin: 0;
+            }
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+            .charts-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Animations */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .loading {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* Modals */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(5px);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: rgba(18, 24, 40, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 30px;
+            width: 90%;
+            max-width: 500px;
+        }
+
+        .modal-header {
+            margin-bottom: 20px;
+        }
+
+        .modal-header h3 {
+            font-size: 20px;
+            margin-bottom: 5px;
+        }
+
+        .modal-body {
+            margin-bottom: 20px;
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+    </style>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <h2>NexTGen</h2>
+                <p>v2.0</p>
+            </div>
+
+            <ul class="nav-menu">
+                <li class="nav-item">
+                    <a href="{{ url_for('dashboard') }}" class="nav-link active">
+                        <i>📊</i>
+                        <span>Dashboard</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ url_for('ssh_accounts') }}" class="nav-link">
+                        <i>🔐</i>
+                        <span>SSH Accounts</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ url_for('v2ray_accounts') }}" class="nav-link">
+                        <i>🚀</i>
+                        <span>V2Ray Accounts</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ url_for('settings') }}" class="nav-link">
+                        <i>⚙️</i>
+                        <span>Settings</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ url_for('logout') }}" class="nav-link">
+                        <i>🚪</i>
+                        <span>Logout</span>
+                    </a>
+                </li>
+            </ul>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="top-bar">
+                <div class="page-title">
+                    <h1>Dashboard</h1>
+                    <p>Welcome back, {{ current_user.username }}!</p>
+                </div>
+                <div class="user-menu">
+                    <div class="user-info">
+                        <div class="user-name">{{ current_user.username }}</div>
+                        <div class="user-role">{{ current_user.role }}</div>
+                    </div>
+                    <div class="avatar">
+                        {{ current_user.username[0] | upper }}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Grid -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">CPU Usage</span>
+                        <span>💻</span>
+                    </div>
+                    <div class="stat-value">{{ cpu }}%</div>
+                    <div class="stat-progress">
+                        <div class="stat-progress-bar" style="width: {{ cpu }}%"></div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">RAM Usage</span>
+                        <span>🔄</span>
+                    </div>
+                    <div class="stat-value">{{ ram_percent }}%</div>
+                    <div class="stat-detail">{{ ram_used | round(2) }} GB / {{ ram_total | round(2) }} GB</div>
+                    <div class="stat-progress">
+                        <div class="stat-progress-bar" style="width: {{ ram_percent }}%"></div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">Disk Usage</span>
+                        <span>💾</span>
+                    </div>
+                    <div class="stat-value">{{ disk_percent }}%</div>
+                    <div class="stat-detail">{{ disk_used | round(2) }} GB / {{ disk_total | round(2) }} GB</div>
+                    <div class="stat-progress">
+                        <div class="stat-progress-bar" style="width: {{ disk_percent }}%"></div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">Network</span>
+                        <span>📡</span>
+                    </div>
+                    <div class="stat-value">{{ (net_sent + net_recv) | round(2) }} MB</div>
+                    <div class="stat-detail">↓ {{ net_recv | round(2) }} MB / ↑ {{ net_sent | round(2) }} MB</div>
+                </div>
+            </div>
+
+            <!-- Charts -->
+            <div class="charts-grid">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <h3 class="chart-title">System Resources</h3>
+                        <span>📈</span>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="systemChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <h3 class="chart-title">Active Connections</h3>
+                        <span>🔌</span>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="connectionsChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">SSH Accounts</span>
+                        <span>👤</span>
+                    </div>
+                    <div class="stat-value">{{ ssh_count }}</div>
+                    <div class="stat-detail">{{ active_ssh }} active</div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">V2Ray Accounts</span>
+                        <span>🔑</span>
+                    </div>
+                    <div class="stat-value">{{ v2ray_count }}</div>
+                    <div class="stat-detail">{{ active_v2ray }} active</div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">Server Uptime</span>
+                        <span>⏱️</span>
+                    </div>
+                    <div class="stat-value" id="uptime">Loading...</div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <span class="stat-title">Last Backup</span>
+                        <span>💿</span>
+                    </div>
+                    <div class="stat-value" id="lastBackup">Never</div>
+                </div>
+            </div>
+
+            <!-- Recent Activity -->
+            <div class="table-card">
+                <div class="table-header">
+                    <h3 class="table-title">Recent Activity</h3>
+                    <div class="table-actions">
+                        <button class="btn btn-outline" onclick="refreshData()">Refresh</button>
+                    </div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Event</th>
+                            <th>User</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="activityLog">
+                        <tr>
+                            <td colspan="4" style="text-align: center;" class="loading">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize charts
+        const ctx1 = document.getElementById('systemChart').getContext('2d');
+        new Chart(ctx1, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'CPU %',
+                    data: [],
+                    borderColor: '#667eea',
+                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                    tension: 0.4
+                }, {
+                    label: 'RAM %',
+                    data: [],
+                    borderColor: '#764ba2',
+                    backgroundColor: 'rgba(118, 75, 162, 0.1)',
+                    tension: 0.4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        ticks: { color: '#8f9bb3' }
+                    },
+                    x: {
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        ticks: { color: '#8f9bb3' }
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: '#e0e5f0' } }
+                }
+            }
+        });
+
+        const ctx2 = document.getElementById('connectionsChart').getContext('2d');
+        new Chart(ctx2, {
+            type: 'bar',
+            data: {
+                labels: ['SSH', 'V2Ray', 'Total'],
+                datasets: [{
+                    label: 'Active Connections',
+                    data: [0, 0, 0],
+                    backgroundColor: ['#667eea', '#764ba2', '#10b981'],
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        ticks: { color: '#8f9bb3' }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: '#8f9bb3' }
+                    }
+                },
+                plugins: {
+                    legend: { display: false }
+                }
+            }
+        });
+
+        // Update stats periodically
+        function updateStats() {
+            fetch('/server-stats')
+                .then(res => res.json())
+                .then(data => {
+                    // Update system chart
+                    const chart = Chart.getChart('systemChart');
+                    if (chart) {
+                        chart.data.labels = data.timestamps;
+                        chart.data.datasets[0].data = data.cpu;
+                        chart.data.datasets[1].data = data.ram;
+                        chart.update();
+                    }
+                });
+
+            fetch('/api/connections')
+                .then(res => res.json())
+                .then(data => {
+                    const chart = Chart.getChart('connectionsChart');
+                    if (chart) {
+                        chart.data.datasets[0].data = [data.ssh, data.xray, data.total];
+                        chart.update();
+                    }
+                });
+        }
+
+        // Get uptime
+        function getUptime() {
+            fetch('/api/uptime')
+                .then(res => res.json())
+                .then(data => {
+                    document.getElementById('uptime').textContent = data.uptime;
+                });
+        }
+
+        // Refresh data
+        function refreshData() {
+            updateStats();
+            getUptime();
+        }
+
+        // Update every 30 seconds
+        setInterval(updateStats, 30000);
+        setInterval(getUptime, 60000);
+
+        // Initial update
+        updateStats();
+        getUptime();
+    </script>
+</body>
+</html>
+END
+
+# Create systemd service for web panel
+cat > /etc/systemd/system/nexgen.service << END
+[Unit]
+Description=NexTGen Web Panel
+After=network.target xray.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/nexgen
+ExecStart=/usr/bin/python3 /var/www/nexgen/app.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+END
+
+# ===================== Create Management Script ==========
+cat > /usr/local/bin/nexgen << 'END'
+#!/bin/bash
+# NexTGen Management Script
+
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+show_menu() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            NexTGen Management Menu             ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${CYAN} 1.${NC} Show Server Information"
+    echo -e "${CYAN} 2.${NC} Show SSH Accounts"
+    echo -e "${CYAN} 3.${NC} Show V2Ray Accounts"
+    echo -e "${CYAN} 4.${NC} Create SSH Account"
+    echo -e "${CYAN} 5.${NC} Create V2Ray Account"
+    echo -e "${CYAN} 6.${NC} Delete Account"
+    echo -e "${CYAN} 7.${NC} Restart Services"
+    echo -e "${CYAN} 8.${NC} Show Bandwidth Usage"
+    echo -e "${CYAN} 9.${NC} Show Online Users"
+    echo -e "${CYAN}10.${NC} Speed Test"
+    echo -e "${CYAN}11.${NC} Backup Configuration"
+    echo -e "${CYAN}12.${NC} Restore Configuration"
+    echo -e "${CYAN}13.${NC} Update Script"
+    echo -e "${CYAN}14.${NC} Exit"
+    echo -e "${BLUE}================================================${NC}"
+    echo -ne "${YELLOW}Select option [1-14]: ${NC}"
+    read option
+}
+
+server_info() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            Server Information                 ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    # System info
+    echo -e "${CYAN}OS:${NC} $(cat /etc/os-release | grep PRETTY_NAME | cut -d'"' -f2)"
+    echo -e "${CYAN}Kernel:${NC} $(uname -r)"
+    echo -e "${CYAN}Uptime:${NC} $(uptime -p)"
+    echo -e "${CYAN}Load Average:${NC} $(uptime | awk -F'load average:' '{print $2}')"
+    
+    # CPU info
+    echo -e "\n${PURPLE}--- CPU Information ---${NC}"
+    echo -e "${CYAN}Model:${NC} $(lscpu | grep "Model name" | cut -d':' -f2 | xargs)"
+    echo -e "${CYAN}Cores:${NC} $(nproc)"
+    echo -e "${CYAN}Usage:${NC} $(top -bn1 | grep "Cpu(s)" | awk '{print $2}' | cut -d'%' -f1)%"
+    
+    # Memory info
+    echo -e "\n${PURPLE}--- Memory Information ---${NC}"
+    free -h | grep -v + | while read line; do
+        echo -e "${CYAN}$line${NC}"
+    done
+    
+    # Disk info
+    echo -e "\n${PURPLE}--- Disk Information ---${NC}"
+    df -h | grep -E '^/dev/' | while read line; do
+        echo -e "${CYAN}$line${NC}"
+    done
+    
+    # Network info
+    echo -e "\n${PURPLE}--- Network Information ---${NC}"
+    echo -e "${CYAN}Public IP:${NC} $(curl -s ifconfig.me 2>/dev/null || echo 'Unknown')"
+    echo -e "${CYAN}Local IP:${NC} $(hostname -I | awk '{print $1}')"
+    if [ -f /etc/nexgen/domain ]; then
+        echo -e "${CYAN}Domain:${NC} $(cat /etc/nexgen/domain)"
+    fi
+    
+    # Services status
+    echo -e "\n${PURPLE}--- Services Status ---${NC}"
+    for service in xray ssh squid stunnel4 dropbear openvpn slowdns-ssh slowdns-v2ray nexgen; do
+        status=$(systemctl is-active $service 2>/dev/null)
+        if [ "$status" = "active" ]; then
+            echo -e "${GREEN}✅ $service: $status${NC}"
+        elif [ "$status" = "inactive" ]; then
+            echo -e "${RED}❌ $service: $status${NC}"
+        else
+            echo -e "${YELLOW}⚠️  $service: not found${NC}"
+        fi
+    done
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+show_ssh_accounts() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}              SSH Accounts                      ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    if [ -f /etc/passwd ]; then
+        echo -e "${CYAN}Username         Expiry Date     Status${NC}"
+        echo -e "${BLUE}------------------------------------------------${NC}"
+        
+        while IFS=: read -r user pass uid gid gecos home shell; do
+            if [ $uid -ge 1000 ] && [ $uid -lt 60000 ] && [ "$shell" != "/usr/sbin/nologin" ]; then
+                expiry=$(chage -l "$user" 2>/dev/null | grep "Account expires" | cut -d':' -f2 | xargs)
+                if [ "$expiry" = "never" ] || [ -z "$expiry" ]; then
+                    expiry="Never"
+                fi
+                
+                # Check if online
+                online=$(ps aux | grep sshd | grep "$user" | wc -l)
+                if [ $online -gt 0 ]; then
+                    status="${GREEN}Online${NC}"
+                else
+                    status="${YELLOW}Offline${NC}"
+                fi
+                
+                printf "${CYAN}%-15s${NC} %-15s %b\n" "$user" "$expiry" "$status"
+            fi
+        done < /etc/passwd
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+show_v2ray_accounts() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}              V2Ray Accounts                    ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    if [ -f /usr/local/etc/xray/config.json ]; then
+        echo -e "${CYAN}Protocol    Email                UUID${NC}"
+        echo -e "${BLUE}------------------------------------------------${NC}"
+        
+        # Parse config and display clients
+        jq -r '.inbounds[] | select(.protocol == "vless" or .protocol == "vmess") | "\(.protocol):\(.settings.clients[]?.email):\(.settings.clients[]?.id)"' /usr/local/etc/xray/config.json 2>/dev/null | while IFS=: read -r proto email uuid; do
+            if [ ! -z "$email" ] && [ ! -z "$uuid" ]; then
+                printf "${CYAN}%-10s${NC} %-20s %s\n" "$proto" "$email" "$uuid"
+            fi
+        done
+    else
+        echo -e "${RED}Xray configuration not found!${NC}"
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+create_ssh_account() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            Create SSH Account                  ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    echo -ne "${CYAN}Username: ${NC}"
+    read username
+    
+    echo -ne "${CYAN}Password: ${NC}"
+    read -s password
+    echo
+    
+    echo -ne "${CYAN}Expiry (days): ${NC}"
+    read exp_days
+    
+    echo -ne "${CYAN}Max Login (1-2): ${NC}"
+    read max_login
+    
+    # Create user
+    useradd -m -s /bin/false "$username"
+    echo "$username:$password" | chpasswd
+    
+    # Set expiry
+    if [ ! -z "$exp_days" ] && [ "$exp_days" -gt 0 ]; then
+        chage -E $(date -d "+$exp_days days" +%Y-%m-%d) "$username"
+    fi
+    
+    # Set max login limit
+    echo "$username - maxlogins $max_login" >> /etc/security/limits.conf
+    
+    echo -e "\n${GREEN}✅ SSH account $username created successfully!${NC}"
+    echo -e "${CYAN}Username: $username${NC}"
+    echo -e "${CYAN}Password: $password${NC}"
+    echo -e "${CYAN}Expiry: $(chage -l "$username" | grep "Account expires" | cut -d':' -f2 | xargs)${NC}"
+    echo -e "${CYAN}Ports: 22, 225, 443 (SSL), 109, 110, 143${NC}"
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+create_v2ray_account() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            Create V2Ray Account                ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    echo -ne "${CYAN}Email: ${NC}"
+    read email
+    
+    echo -ne "${CYAN}Protocol (vmess/vless): ${NC}"
+    read protocol
+    
+    echo -ne "${CYAN}Expiry (days): ${NC}"
+    read exp_days
+    
+    # Generate UUID
+    new_uuid=$(cat /proc/sys/kernel/random/uuid)
+    
+    # Add to config
+    cp /usr/local/etc/xray/config.json /usr/local/etc/xray/config.json.backup
+    jq --arg proto "$protocol" --arg uuid "$new_uuid" --arg email "$email" \
+       '.inbounds[] | select(.protocol == $proto) | .settings.clients += [{"id": $uuid, "email": $email}]' \
+       /usr/local/etc/xray/config.json > /tmp/xray_config.json
+    mv /tmp/xray_config.json /usr/local/etc/xray/config.json
+    
+    systemctl restart xray
+    
+    echo -e "\n${GREEN}✅ V2Ray account created successfully!${NC}"
+    echo -e "${CYAN}Protocol: $protocol${NC}"
+    echo -e "${CYAN}Email: $email${NC}"
+    echo -e "${CYAN}UUID: $new_uuid${NC}"
+    
+    # Generate config link
+    if [ -f /etc/nexgen/domain ]; then
+        domain=$(cat /etc/nexgen/domain)
+        echo -e "\n${YELLOW}Config Links:${NC}"
+        if [ "$protocol" = "vmess" ]; then
+            config=$(echo -n "{\"v\":\"2\",\"ps\":\"$email\",\"add\":\"$domain\",\"port\":\"443\",\"id\":\"$new_uuid\",\"aid\":\"0\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"$domain\",\"path\":\"/vmess\",\"tls\":\"tls\"}" | base64 -w 0)
+            echo -e "vmess://$config"
+        else
+            echo -e "vless://$new_uuid@$domain:443?path=%2Fvless&security=tls&encryption=none&type=ws&host=$domain#$email"
+        fi
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+delete_account() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}              Delete Account                    ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    echo -e "${CYAN}1. SSH Account${NC}"
+    echo -e "${CYAN}2. V2Ray Account${NC}"
+    echo -ne "${YELLOW}Select type: ${NC}"
+    read type
+    
+    if [ "$type" = "1" ]; then
+        echo -ne "${CYAN}Username to delete: ${NC}"
+        read username
+        
+        userdel -r "$username" 2>/dev/null
+        sed -i "/^$username /d" /etc/security/limits.conf
+        
+        echo -e "${GREEN}✅ SSH account $username deleted!${NC}"
+        
+    elif [ "$type" = "2" ]; then
+        echo -ne "${CYAN}Email to delete: ${NC}"
+        read email
+        
+        cp /usr/local/etc/xray/config.json /usr/local/etc/xray/config.json.backup
+        jq --arg email "$email" 'del(.inbounds[].settings.clients[] | select(.email == $email))' \
+           /usr/local/etc/xray/config.json > /tmp/xray_config.json
+        mv /tmp/xray_config.json /usr/local/etc/xray/config.json
+        
+        systemctl restart xray
+        echo -e "${GREEN}✅ V2Ray account $email deleted!${NC}"
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+restart_services() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            Restarting Services                 ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    for service in xray ssh squid stunnel4 dropbear openvpn slowdns-ssh slowdns-v2ray nexgen; do
+        echo -ne "${CYAN}Restarting $service... ${NC}"
+        systemctl restart "$service" 2>/dev/null
+        if [ $? -eq 0 ]; then
+            echo -e "${GREEN}✅${NC}"
+        else
+            echo -e "${YELLOW}⚠️  Not found${NC}"
+        fi
+    done
+    
+    echo -e "\n${GREEN}✅ All services restarted!${NC}"
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+show_bandwidth() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}           Bandwidth Usage                      ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    if command -v vnstat &> /dev/null; then
+        vnstat -d
+        vnstat -m
+    else
+        # Fallback to ifstat
+        if command -v ifstat &> /dev/null; then
+            ifstat -t 1 5
+        else
+            # Simple netstat
+            netstat -i | column -t
+        fi
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+show_online_users() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}            Online Users                        ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    # SSH users
+    echo -e "${PURPLE}SSH Users:${NC}"
+    ps aux | grep sshd | grep -v grep | awk '{print $NF}' | sort -u | while read user; do
+        if [ ! -z "$user" ] && [ "$user" != "sshd:" ]; then
+            echo -e "${GREEN}  👤 $user${NC}"
+        fi
+    done
+    
+    # Xray connections
+    echo -e "\n${PURPLE}Xray Connections:${NC}"
+    netstat -tn | grep -E ':443|:80|:8080|:8443' | grep ESTABLISHED | wc -l | while read count; do
+        echo -e "${GREEN}  📡 $count active connections${NC}"
+    done
+    
+    # OpenVPN users
+    if [ -f /var/log/openvpn-status.log ]; then
+        echo -e "\n${PURPLE}OpenVPN Users:${NC}"
+        grep "^CLIENT_LIST" /var/log/openvpn-status.log | tail -n +2 | while read line; do
+            username=$(echo "$line" | awk '{print $2}')
+            remote_ip=$(echo "$line" | awk '{print $3}')
+            connected_since=$(echo "$line" | awk '{print $5 " " $6}')
+            echo -e "${GREEN}  🔒 $username - $remote_ip - $connected_since${NC}"
+        done
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+speed_test() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}              Speed Test                        ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    if command -v speedtest-cli &> /dev/null; then
+        speedtest-cli --simple
+    else
+        # Simple speed test using curl
+        echo -ne "${CYAN}Testing download speed... ${NC}"
+        dl_speed=$(curl -s -w '%{speed_download}' -o /dev/null http://speedtest.tele2.net/100MB.zip 2>/dev/null)
+        echo -e "${GREEN}$(echo "scale=2; $dl_speed/1048576" | bc) MB/s${NC}"
+        
+        # Test ping
+        echo -ne "${CYAN}Testing ping... ${NC}"
+        ping -c 4 8.8.8.8 2>/dev/null | tail -1 | awk -F '/' '{print $5 " ms"}' | while read ping; do
+            echo -e "${GREEN}$ping${NC}"
+        done
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+backup_config() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}           Backup Configuration                 ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    backup_dir="/root/nexgen-backup-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$backup_dir"
+    
+    # Backup configurations
+    cp -r /etc/nexgen "$backup_dir/" 2>/dev/null
+    cp /usr/local/etc/xray/config.json "$backup_dir/" 2>/dev/null
+    cp /etc/stunnel/stunnel.conf "$backup_dir/" 2>/dev/null
+    cp /etc/squid/squid.conf "$backup_dir/" 2>/dev/null
+    cp /etc/openvpn/server/server.conf "$backup_dir/" 2>/dev/null
+    cp /etc/openvpn/server/ca.crt "$backup_dir/" 2>/dev/null
+    cp /etc/openvpn/server/ta.key "$backup_dir/" 2>/dev/null
+    cp /etc/ssh/sshd_config "$backup_dir/" 2>/dev/null
+    cp /etc/default/dropbear "$backup_dir/" 2>/dev/null
+    
+    # Backup user databases
+    cp /var/www/nexgen/nexgen.db "$backup_dir/" 2>/dev/null
+    
+    # Create archive
+    tar -czf "$backup_dir.tar.gz" -C /root "$(basename "$backup_dir")"
+    rm -rf "$backup_dir"
+    
+    echo -e "${GREEN}✅ Backup created: $backup_dir.tar.gz${NC}"
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+restore_config() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}          Restore Configuration                 ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    # List available backups
+    echo -e "${CYAN}Available backups:${NC}"
+    ls -lh /root/nexgen-backup-*.tar.gz 2>/dev/null | nl
+    
+    if [ $? -ne 0 ]; then
+        echo -e "${RED}No backups found!${NC}"
+        echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+        read
+        return
+    fi
+    
+    echo -ne "${YELLOW}Select backup number: ${NC}"
+    read num
+    
+    backup_file=$(ls /root/nexgen-backup-*.tar.gz 2>/dev/null | sed -n "${num}p")
+    
+    if [ -f "$backup_file" ]; then
+        echo -ne "${RED}⚠️  This will overwrite existing configs. Continue? (y/N): ${NC}"
+        read confirm
+        
+        if [ "$confirm" = "y" ] || [ "$confirm" = "Y" ]; then
+            tar -xzf "$backup_file" -C /
+            echo -e "${GREEN}✅ Backup restored from $backup_file${NC}"
+            echo -e "${YELLOW}Please restart services to apply changes.${NC}"
+        else
+            echo -e "${YELLOW}Restore cancelled.${NC}"
+        fi
+    else
+        echo -e "${RED}Invalid selection!${NC}"
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+update_script() {
+    clear
+    echo -e "${BLUE}================================================${NC}"
+    echo -e "${GREEN}             Updating Script                    ${NC}"
+    echo -e "${BLUE}================================================${NC}"
+    
+    # Backup current config
+    backup_config
+    
+    # Download latest version
+    wget -O /tmp/nexgen_install.sh "https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/main/install.sh"
+    
+    if [ $? -eq 0 ]; then
+        chmod +x /tmp/nexgen_install.sh
+        cp /tmp/nexgen_install.sh /usr/local/bin/nexgen-install
+        echo -e "${GREEN}✅ Script updated successfully!${NC}"
+        echo -e "${YELLOW}To reinstall, run: nexgen-install${NC}"
+    else
+        echo -e "${RED}❌ Failed to download update!${NC}"
+    fi
+    
+    echo -e "\n${YELLOW}Press Enter to continue...${NC}"
+    read
+}
+
+# Main loop
+while true; do
+    show_menu
+    case $option in
+        1) server_info ;;
+        2) show_ssh_accounts ;;
+        3) show_v2ray_accounts ;;
+        4) create_ssh_account ;;
+        5) create_v2ray_account ;;
+        6) delete_account ;;
+        7) restart_services ;;
+        8) show_bandwidth ;;
+        9) show_online_users ;;
+        10) speed_test ;;
+        11) backup_config ;;
+        12) restore_config ;;
+        13) update_script ;;
+        14) 
+            clear
+            echo -e "${GREEN}Thank you for using NexTGen!${NC}"
+            exit 0
+            ;;
+        *)
+            echo -e "${RED}Invalid option!${NC}"
+            sleep 2
+            ;;
+    esac
+done
+END
+
+chmod +x /usr/local/bin/nexgen
+
+# ===================== Setup Fail2ban ====================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m              CONFIGURING FAIL2BAN                  \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+cat > /etc/fail2ban/jail.local << END
+[DEFAULT]
+bantime = 3600
+findtime = 600
+maxretry = 3
+ignoreip = 127.0.0.1/8 ::1
+
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+logpath = /var/log/auth.log
+maxretry = 3
+
+[dropbear]
+enabled = true
+port = ssh
+filter = dropbear
+logpath = /var/log/auth.log
+maxretry = 3
+
+[stunnel]
+enabled = true
+port = 443
+filter = stunnel
+logpath = /var/log/stunnel4/stunnel.log
+maxretry = 3
+
+[openvpn]
+enabled = true
+port = 1194
+filter = openvpn
+logpath = /var/log/openvpn.log
+maxretry = 3
+
+[squid]
+enabled = true
+port = 8080,3128,8000,8081
+filter = squid
+logpath = /var/log/squid/access.log
+maxretry = 5
+END
+
+systemctl enable fail2ban
+systemctl restart fail2ban
+
+# ===================== Setup Firewall ====================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m               CONFIGURING FIREWALL                 \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Flush existing rules
+iptables -F
+iptables -X
+iptables -t nat -F
+iptables -t nat -X
+iptables -t mangle -F
+iptables -t mangle -X
+
+# Set default policies
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+iptables -P OUTPUT ACCEPT
+
+# Allow loopback
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A OUTPUT -o lo -j ACCEPT
+
+# Allow established connections
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# SSH ports
+iptables -A INPUT -p tcp -m multiport --dports 22,225,443,109,110,143 -j ACCEPT
+
+# Stunnel
+iptables -A INPUT -p tcp -m multiport --dports 445,990,992,993,995 -j ACCEPT
+
+# Xray ports
+iptables -A INPUT -p tcp -m multiport --dports 80,443,8080,8443,8880 -j ACCEPT
+
+# SlowDNS ports
+iptables -A INPUT -p udp -m multiport --dports 53,5300,5400 -j ACCEPT
+
+# OpenVPN
+iptables -A INPUT -p tcp --dport 1194 -j ACCEPT
+iptables -A INPUT -p udp --dport 1194 -j ACCEPT
+iptables -t nat -A POSTROUTING -s 10.200.0.0/24 -o eth0 -j MASQUERADE
+
+# Squid proxy
+iptables -A INPUT -p tcp -m multiport --dports 8080,3128,8000,8081 -j ACCEPT
+
+# Web panel
+iptables -A INPUT -p tcp --dport 5000 -j ACCEPT
+
+# ICMP (ping)
+iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT
+
+# Save rules
+netfilter-persistent save
+
+# ===================== Final Setup =======================
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m                 FINAL SETUP                        \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+# Enable IP forwarding
+echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.conf
+sysctl -p
+
+# Set timezone
+timedatectl set-timezone Asia/Jakarta
+
+# Create MOTD
+cat > /etc/motd << "END"
+╔═══════════════════════════════════════════╗
+║         Welcome to NexTGen Server         ║
+║   Premium VPN Solution with Xray Core     ║
+╚═══════════════════════════════════════════╝
+
+For management, type: nexgen
+Web Panel: http://$IP:5000 (Username: admin, Password: NexTGen2025)
+
+END
+
+# Create info file
+cat > /root/nexgen-info.txt << END
+╔══════════════════════════════════════════════════════════╗
+║                   NEXTGEN INSTALLATION COMPLETE          ║
+╚══════════════════════════════════════════════════════════╝
+
+Installation Date: $(date)
+Server IP: $IP
+Domain: ${DOMAIN:-$IP}
+
+╔══════════════════════════════════════════════════════════╗
+║                    SERVICE PORTS                         ║
+╠══════════════════════════════════════════════════════════╣
+║ SSH:               22, 225                               ║
+║ SSH SSL:           443                                    ║
+║ Dropbear:          109, 110, 143                          ║
+║ Stunnel:           445, 990, 992, 993, 995                ║
+║ OpenVPN TCP:       1194                                   ║
+║ Squid Proxy:       8080, 3128, 8000, 8081                 ║
+║ SlowDNS (SSH):     5300                                   ║
+║ SlowDNS (V2Ray):   5400                                   ║
+║ Xray VMESS WS:     80, 443, 8443                           ║
+║ Xray VLESS WS:     8080, 8880                              ║
+║ Xray VLESS XTLS:   443                                    ║
+║ Xray REALITY:      8880                                   ║
+║ Web Panel:         5000                                   ║
+╚══════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════╗
+║                  XRAY CONFIGURATION                      ╠
+╚══════════════════════════════════════════════════════════╝
+
+VLESS XTLS Vision:
+  - Address: ${DOMAIN:-$IP}
+  - Port: 443
+  - UUID: ${UUID}
+  - Flow: xtls-rprx-vision
+  - Security: xtls
+  - Network: tcp
+
+VMESS Websocket:
+  - Address: ${DOMAIN:-$IP}
+  - Port: 80
+  - UUID: ${UUID1}
+  - Network: ws
+  - Path: /vmess
+
+VLESS Websocket:
+  - Address: ${DOMAIN:-$IP}
+  - Port: 8080
+  - UUID: ${UUID2}
+  - Network: ws
+  - Path: /vless
+
+VMESS TLS Websocket:
+  - Address: ${DOMAIN:-$IP}
+  - Port: 8443
+  - UUID: ${UUID3}
+  - Network: ws
+  - Path: /vmess
+  - Security: tls
+
+VLESS REALITY:
+  - Address: ${DOMAIN:-$IP}
+  - Port: 8880
+  - UUID: ${UUID}
+  - Network: ws
+  - Path: /vless-reality
+  - Security: reality
+  - Public Key: ${PUBLIC_KEY}
+  - Short ID: ${SHORTID}
+
+╔══════════════════════════════════════════════════════════╗
+║                  MANAGEMENT COMMANDS                     ║
+╠══════════════════════════════════════════════════════════╣
+║ Type 'nexgen' for interactive management menu            ║
+║ Web Panel: http://${IP}:5000                             ║
+║ Username: admin                                          ║
+║ Password: NexTGen2025                                    ║
+╚══════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════╗
+║                  IMPORTANT NOTES                         ║
+╠══════════════════════════════════════════════════════════╣
+║ 1. Change default password immediately!                  ║
+║ 2. Configure your domain DNS if using domain             ║
+║ 3. For SlowDNS, set NS record to ${IP}                   ║
+║ 4. Check firewall rules if services are inaccessible     ║
+║ 5. Regular backups recommended                           ║
+╚══════════════════════════════════════════════════════════╝
+
+NexTGen - Premium VPN Solution
+Copyright © 2025 NexTGen. All rights reserved.
+END
+
+# Start services
+echo -e "\e[33m====================================================\e[0m"
+echo -e "\e[36m              STARTING SERVICES                     \e[0m"
+echo -e "\e[33m====================================================\e[0m"
+
+systemctl daemon-reload
+systemctl enable xray ssh squid stunnel4 dropbear openvpn slowdns-ssh slowdns-v2ray nexgen fail2ban
+systemctl restart xray ssh squid stunnel4 dropbear openvpn slowdns-ssh slowdns-v2ray nexgen fail2ban
+
+# ===================== Installation Complete ==============
+clear
+echo -e "\e[32m====================================================\e[0m"
+echo -e "\e[32m#                                                   \e[0m"
+echo -e "\e[32m#          88     888888 88  88 888888 88  88      \e[0m"
+echo -e "\e[32m#          88     88  88 88  88 88     88 88       \e[0m"
+echo -e "\e[32m#          88     888888 888888 88888   888        \e[0m"
+echo -e "\e[32m#          88     88  88 88  88 88      888        \e[0m"
+echo -e "\e[32m#          888888 88  88 88  88 888888  88  88     \e[0m"
+echo -e "\e[32m#                                                   \e[0m"
+echo -e "\e[32m====================================================\e[0m"
+echo -e "\e[32m#          INSTALLATION COMPLETED SUCCESSFULLY!     \e[0m"
+echo -e "\e[32m====================================================\e[0m"
+echo ""
+echo -e "\e[33m📋 Installation Summary:\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo -e "\e[36m  • SSH Server:          Active on ports 22, 225\e[0m"
+echo -e "\e[36m  • SSH SSL:             Active on port 443\e[0m"
+echo -e "\e[36m  • Dropbear:            Active on ports 109, 110, 143\e[0m"
+echo -e "\e[36m  • Stunnel:             Active on ports 445, 990, 992, 993, 995\e[0m"
+echo -e "\e[36m  • OpenVPN:             Active on port 1194\e[0m"
+echo -e "\e[36m  • Squid Proxy:         Active on ports 8080, 3128, 8000, 8081\e[0m"
+echo -e "\e[36m  • SlowDNS SSH:         Active on port 5300\e[0m"
+echo -e "\e[36m  • SlowDNS V2Ray:       Active on port 5400\e[0m"
+echo -e "\e[36m  • Xray Core:           Active with VMESS/VLESS\e[0m"
+echo -e "\e[36m  • Web Panel:           Running on port 5000\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo ""
+echo -e "\e[32m📌 Access Information:\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo -e "\e[33m  Web Panel    : \e[36mhttp://$IP:5000\e[0m"
+echo -e "\e[33m  Username     : \e[36madmin\e[0m"
+echo -e "\e[33m  Password     : \e[36mNexTGen2025\e[0m"
+echo -e "\e[33m  Management   : \e[36mType 'nexgen' in terminal\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo ""
+echo -e "\e[33m📁 Configuration Files:\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo -e "\e[36m  • Installation info:   /root/nexgen-info.txt\e[0m"
+echo -e "\e[36m  • SSH Banner:          /etc/nexgen/ssh/banner.net\e[0m"
+echo -e "\e[36m  • Xray Config:         /usr/local/etc/xray/config.json\e[0m"
+echo -e "\e[36m  • V2Ray UUIDs:         /etc/nexgen/v2ray/uuids.txt\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo ""
+echo -e "\e[33m⚠️  IMPORTANT NOTES:\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo -e "\e[31m  • Change the default password immediately!\e[0m"
+echo -e "\e[31m  • Configure your domain DNS if using a domain\e[0m"
+echo -e "\e[31m  • For SlowDNS, set NS record to $IP\e[0m"
+echo -e "\e[31m  • Check firewall rules if services are inaccessible\e[0m"
+echo -e "\e[31m  • Regular backups are recommended\e[0m"
+echo -e "\e[37m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\e[0m"
+echo ""
+echo -e "\e[32m✨ NexTGen installation complete! Thank you for choosing NexTGen!\e[0m"
+echo ""
